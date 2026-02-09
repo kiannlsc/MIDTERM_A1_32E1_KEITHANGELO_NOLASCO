@@ -1,3 +1,4 @@
+using Auth_Level1_Basic.Models;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Auth_Level1_Basic.Controllers;
@@ -9,8 +10,11 @@ public class SecureDataController : ControllerBase
     [HttpGet]
     public IActionResult Get()
     {
-        var temp = HttpContext.User;
-        // We know user exists because Middleware verified it
-        return Ok("You have accessed the Secure Data!");
+        var user = HttpContext.Items["User"] as User;
+
+        if (user == null)
+            return Unauthorized();
+
+        return Ok($"Welcome {user.Username}! You have accessed the Secure Data.");
     }
 }

@@ -6,24 +6,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Auth_Level1_Basic.Middleware;
 
-
-public class SomeRandomMiddleware
-{
-    private readonly RequestDelegate _next;
-
-    public SomeRandomMiddleware(RequestDelegate next)
-    {
-        _next = next;
-    }
-    public async Task Invoke(HttpContext context)
-    {
-       
-        var temp = context.Request.Headers;
-        Console.WriteLine("Hello from SomeRandomMiddleware");
-    }
-}
-
-
 public class BasicAuthMiddleware
 {
     private readonly RequestDelegate _next;
@@ -33,43 +15,59 @@ public class BasicAuthMiddleware
         _next = next;
     }
 
-    public async Task Invoke(HttpContext context)//, AppDbContext db)
+    public async Task Invoke(HttpContext context, AppDbContext db)
     {
-        // If no Authorization header found, just return 401
-        if (!context.Request.Headers.ContainsKey("Authorization"))
+        var path = context.Request.Path;
+
+        // Allow Swagger without authentication
+        if (path.StartsWithSegments("/swagger"))
+        {
+            await _next(context);
+            return;
+        }
+
+        var authHeader = context.Request.Headers["Authorization"].FirstOrDefault();
+
+        if (string.IsNullOrEmpty(authHeader))
         {
             context.Response.StatusCode = 401;
+            await context.Response.WriteAsync("Authorization header missing");
             return;
         }
 
         try
         {
-            var authHeader = AuthenticationHeaderValue.Parse(context.Request.Headers["Authorization"]);
-            var credentialBytes = Convert.FromBase64String(authHeader.Parameter);
+            var header = AuthenticationHeaderValue.Parse(authHeader);
+
+            if (!header.Scheme.Equals("Basic", StringComparison.OrdinalIgnoreCase))
+            {
+                context.Response.StatusCode = 401;
+                await context.Response.WriteAsync("Authorization scheme not supported");
+                return;
+            }
+
+            var credentialBytes = Convert.FromBase64String(header.Parameter);
             var credentials = Encoding.UTF8.GetString(credentialBytes).Split(':', 2);
+
             var username = credentials[0];
             var password = credentials[1];
 
-            // Verify User
-            User user = null; //= await db.Users.FirstOrDefaultAsync(u => u.Username == username && u.Password == password);
-
-            if(username == "admin" && password == "123")
-            {
-                user = new User { Username = "admin", Password = "123" };
-            }
+            var user = await db.Users
+                .FirstOrDefaultAsync(u => u.Username == username && u.Password == password);
 
             if (user == null)
             {
                 context.Response.StatusCode = 401;
+                await context.Response.WriteAsync("Invalid username or password");
                 return;
             }
 
-            // Success! Attach user to context items
             context.Items["User"] = user;
         }
         catch
         {
             context.Response.StatusCode = 401;
+            await context.Response.WriteAsync("Invalid Authorization format");
             return;
         }
 
